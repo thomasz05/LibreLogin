@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # per creare la release
+  actions: write    # per cancellare gli artifact
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21   # metti quella usata dal tuo progetto
+
+      - name: Compila
+        run: |
+          chmod +x gradlew
+          ./gradlew clean build -PpluginVersion="${GITHUB_REF_NAME#v}"
+
+      - name: Prepara il jar
+        run: |
+          # Se usi Shadow prende il jar "-all", altrimenti quello normale
+          JAR=$(find build/libs -name '*-all.jar' | head -n 1)
+          if [ -z "$JAR" ]; then
+            JAR=$(find build/libs -name '*.jar' \
+              ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)
+          fi
+          cp "$JAR" MioPlugin.jar
+
+      - name: Pubblica la release
+        run: gh release create "$GITHUB_REF_NAME" MioPlugin.jar --generate-notes
+
+      # Cancella solo i file artifact: compilazioni, log e release restano
+      - name: Libera lo spazio degli artifact
+        run: |
+          for id in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
